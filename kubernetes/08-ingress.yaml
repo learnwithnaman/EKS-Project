@@ -1,0 +1,59 @@
+# A single Ingress object cannot give two different backends (frontend vs
+# backend) two different ALB target-group health-check paths — the
+# alb.ingress.kubernetes.io/healthcheck-path annotation applies to every
+# target group attached to that Ingress. The original single-Ingress version
+# set healthcheck-path: / for both target groups, but the backend Service
+# has no "/" route (only /api/*), so the ALB marked the backend targets
+# unhealthy and requests to /api/* returned 502/504 even though the pods
+# were perfectly healthy.
+#
+# Fix: two Ingress resources sharing the same ALB via
+# alb.ingress.kubernetes.io/group.name (one ALB, two target groups, two
+# independent health checks), instead of one Ingress with two path rules.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shopsphere-ingress-frontend
+  namespace: shopsphere
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/group.name: shopsphere
+    alb.ingress.kubernetes.io/group.order: "20"
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+spec:
+  rules:
+  - http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: frontend-service
+            port:
+              number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shopsphere-ingress-backend
+  namespace: shopsphere
+  annotations:
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/group.name: shopsphere
+    alb.ingress.kubernetes.io/group.order: "10"
+    alb.ingress.kubernetes.io/healthcheck-path: /api/health
+spec:
+  rules:
+  - http:
+      paths:
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: backend-service
+            port:
+              number: 5000

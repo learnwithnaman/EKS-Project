@@ -1,0 +1,26 @@
+# provisioner ebs.csi.aws.com requires the aws-ebs-csi-driver EKS add-on
+# (with an IRSA-bound controller service account) to be installed on the
+# cluster — it is NOT installed by default. Without it this PVC stays
+# Pending forever and the mongodb pod never starts. setup.sh installs it.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-pvc
+  namespace: shopsphere
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: gp3
+  resources:
+    requests:
+      storage: 10Gi

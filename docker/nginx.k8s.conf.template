@@ -1,0 +1,48 @@
+events {
+    worker_connections 1024;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+
+    # RESOLVER_IP is filled in by docker-entrypoint.sh at container startup by
+    # reading /etc/resolv.conf (kubelet always points this at the cluster's
+    # real CoreDNS/kube-dns Service IP for the pod's namespace). This avoids
+    # hardcoding a guessed CoreDNS IP (e.g. 10.100.0.10), which only works if
+    # the cluster's Service CIDR happens to match the default eksctl range —
+    # it breaks silently on any cluster created with a different CIDR.
+    resolver RESOLVER_IP valid=30s ipv6=off;
+
+    server {
+        listen 80;
+        server_name localhost;
+        root /usr/share/nginx/html;
+        index index.html;
+
+        # BACKEND_SERVICE_HOST/PORT are substituted from environment
+        # variables (defaults match kubernetes/06-backend.yaml).
+        # Using a variable (not a bare proxy_pass target) forces nginx to
+        # re-resolve DNS via the resolver above on each request instead of
+        # caching the backend pod IP for the life of the worker process.
+        location /api/ {
+            set $backend "BACKEND_SERVICE_HOST:BACKEND_SERVICE_PORT";
+            proxy_pass http://$backend/api/;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_connect_timeout 5s;
+        }
+
+        location /healthz {
+            access_log off;
+            return 200 "ok\n";
+        }
+
+        # Serve React app
+        location / {
+            try_files $uri $uri/ /index.html;
+        }
+    }
+}

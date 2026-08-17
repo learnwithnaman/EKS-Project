@@ -1,0 +1,29 @@
+# Frontend image for AWS EKS. The nginx config is a template rendered at
+# container startup by docker-entrypoint.k8s.sh, which discovers the
+# in-cluster DNS resolver IP dynamically instead of relying on a hardcoded
+# guess of the CoreDNS Service IP.
+
+FROM node:18-alpine as builder
+WORKDIR /app
+COPY frontend/package*.json ./
+RUN npm ci --legacy-peer-deps
+COPY frontend/ .
+RUN npm run build
+
+FROM nginx:alpine
+RUN apk add --no-cache curl
+COPY docker/nginx.k8s.conf.template /etc/nginx/nginx.conf.template
+COPY docker/docker-entrypoint.k8s.sh /docker-entrypoint.k8s.sh
+RUN chmod +x /docker-entrypoint.k8s.sh
+COPY --from=builder /app/build /usr/share/nginx/html
+
+# Allow overriding at deploy time via env vars (see 07-frontend.yaml)
+ENV BACKEND_SERVICE_HOST=backend-service.shopsphere.svc.cluster.local
+ENV BACKEND_SERVICE_PORT=5000
+
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD curl -sf http://127.0.0.1/healthz || exit 1
+
+ENTRYPOINT ["/docker-entrypoint.k8s.sh"]
